@@ -361,12 +361,31 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
                       : `Soroban SEP-41 (${invoice.assetCode})`}
                   </span>
                 </div>
-                <div>
-                  <span className="text-xs text-slate-500 block">Required Payment Memo</span>
-                  <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-800 font-semibold">
-                    {invoice.memoText}
-                  </span>
-                </div>
+                {invoice.currencyType === 'SOROBAN_TOKEN' ? (
+                  <>
+                    {invoice.tokenContractId && (
+                      <div>
+                        <span className="text-xs text-slate-500 block">SEP-41 Token Contract</span>
+                        <span className="font-mono text-[11px] text-slate-600 truncate block">
+                          {invoice.tokenContractId}
+                        </span>
+                      </div>
+                    )}
+                    <div>
+                      <span className="text-xs text-slate-500 block">On-chain Invoice ID</span>
+                      <span className="font-mono text-[11px] text-slate-600 truncate block">
+                        {invoice.onchainInvoiceId || 'Pending anchor'}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <span className="text-xs text-slate-500 block">Required Payment Memo</span>
+                    <span className="font-mono text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-800 font-semibold">
+                      {invoice.memoText}
+                    </span>
+                  </div>
+                )}
                 {invoice.contentHash && (
                   <div>
                     <span className="text-xs text-slate-500 block">RFC 8785 Canonical Digest</span>

@@ -101,6 +101,8 @@ export interface PublicInvoice {
   issueDate: string;
   dueDate: string;
   paidAt?: string | null;
+  /** 32-byte hex identifier anchored on the Soroban InvoiceRegistry. */
+  onchainInvoiceId?: string | null;
   onchainTxHash?: string | null;
   items: PublicInvoiceItem[];
 }

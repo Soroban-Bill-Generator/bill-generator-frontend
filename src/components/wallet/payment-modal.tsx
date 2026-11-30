@@ -9,6 +9,12 @@ import {
   signTransactionWithFreighter,
   submitTransactionToHorizon,
 } from '../../lib/wallet';
+import {
+  buildPayInvoiceTx,
+  submitSignedSorobanTx,
+  isSorobanConfigured,
+  getInvoiceRegistryContractId,
+} from '../../lib/soroban';
 import { api } from '../../lib/api';
 import { Modal } from '../ui/modal';
 import { Button } from '../ui/button';
@@ -54,6 +60,18 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
+  // SOROBAN_TOKEN invoices settle by invoking pay_invoice on the registry.
+  const isSoroban = invoice.currencyType === 'SOROBAN_TOKEN';
+  const registryContractId = isSoroban
+    ? (() => {
+        try {
+          return getInvoiceRegistryContractId();
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+
   const resetState = () => {
     setStep('CONNECT');
     setPayerAddress(null);
@@ -98,25 +116,49 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     try {
       setErrorMessage(null);
 
-      // 1. Build Transaction
+      // 1. Build the settlement transaction for the invoice's currency protocol
       setStep('SIGNING');
       setLoading(true);
 
-      const unsignedXdr = await buildStellarPaymentTx({
-        sourceAddress: payerAddress,
-        destinationAddress: invoice.merchantStellarAddress,
-        amountStroops: invoice.amountStroops,
-        assetCode: invoice.assetCode,
-        assetIssuer: invoice.assetIssuer,
-        memoText: invoice.memoText,
-      });
+      let unsignedXdr: string;
+
+      if (isSoroban) {
+        if (!invoice.onchainInvoiceId) {
+          throw new Error(
+            'This Soroban invoice has no on-chain invoice ID yet. Ask the merchant to register it on the InvoiceRegistry contract before paying.'
+          );
+        }
+
+        if (!isSorobanConfigured()) {
+          throw new Error(
+            'NEXT_PUBLIC_INVOICE_REGISTRY_CONTRACT_ID is not configured, so contract settlement cannot be prepared.'
+          );
+        }
+
+        const prepared = await buildPayInvoiceTx({
+          payerAddress,
+          invoiceId: invoice.onchainInvoiceId,
+        });
+        unsignedXdr = prepared.xdr;
+      } else {
+        unsignedXdr = await buildStellarPaymentTx({
+          sourceAddress: payerAddress,
+          destinationAddress: invoice.merchantStellarAddress,
+          amountStroops: invoice.amountStroops,
+          assetCode: invoice.assetCode,
+          assetIssuer: invoice.assetIssuer,
+          memoText: invoice.memoText,
+        });
+      }
 
       // 2. Sign with Freighter
       const signedXdr = await signTransactionWithFreighter(unsignedXdr);
 
-      // 3. Broadcast to Stellar Horizon
+      // 3. Broadcast to Horizon (classic) or Soroban RPC (contract invocation)
       setStep('BROADCASTING');
-      const submitResult = await submitTransactionToHorizon(signedXdr);
+      const submitResult = isSoroban
+        ? await submitSignedSorobanTx(signedXdr)
+        : await submitTransactionToHorizon(signedXdr);
       setTxHash(submitResult.txHash);
 
       // 4. Cryptographic Verification on Backend (Zero-Trust)
@@ -241,8 +283,9 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 Review Transaction Parameters Before Approving
               </div>
               <p className="text-slate-600">
-                Please verify that the payment amount, destination account, network, and memo
-                accurately match this invoice.
+                {isSoroban
+                  ? 'Please verify the contract, invoice ID, asset, and amount before approving the atomic pay_invoice invocation.'
+                  : 'Please verify that the payment amount, destination account, network, and memo accurately match this invoice.'}
               </p>
             </div>
 
@@ -274,11 +317,38 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               </div>
 
               <div className="flex justify-between items-center py-2">
-                <span className="text-xs text-slate-500">Required Invoice Memo</span>
-                <span className="font-mono font-bold text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-900">
-                  {invoice.memoText}
+                <span className="text-xs text-slate-500">Settlement Route</span>
+                <span className="font-semibold text-slate-900 text-xs text-right">
+                  {isSoroban
+                    ? 'Soroban · pay_invoice (atomic SEP-41 transfer)'
+                    : 'Stellar Horizon · Payment (XLM / Classic asset)'}
                 </span>
               </div>
+
+              {isSoroban ? (
+                <>
+                  <div className="flex justify-between items-center py-2">
+                    <span className="text-xs text-slate-500">InvoiceRegistry Contract</span>
+                    <span className="font-mono text-[11px] text-slate-700 truncate max-w-[200px]">
+                      {registryContractId || 'Not configured'}
+                    </span>
+                  </div>
+
+                  <div className="flex justify-between items-center py-2">
+                    <span className="text-xs text-slate-500">On-chain Invoice ID</span>
+                    <span className="font-mono text-[11px] text-slate-700 truncate max-w-[200px]">
+                      {invoice.onchainInvoiceId || 'Pending anchor'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex justify-between items-center py-2">
+                  <span className="text-xs text-slate-500">Required Invoice Memo</span>
+                  <span className="font-mono font-bold text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-900">
+                    {invoice.memoText}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-between items-center pt-2">
                 <span className="font-bold text-slate-900">Total Settlement Amount</span>
@@ -322,9 +392,13 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 {step === 'SIGNING' &&
                   'Please confirm the payment request in your Freighter wallet popup.'}
                 {step === 'BROADCASTING' &&
-                  'Horizon consensus node is processing the transaction sequence.'}
+                  (isSoroban
+                    ? 'Soroban RPC is including the pay_invoice invocation in the next ledger.'
+                    : 'Horizon consensus node is processing the transaction sequence.')}
                 {step === 'VERIFYING' &&
-                  'Backend is inspecting ledger confirmation, recipient balance, and memo match.'}
+                  (isSoroban
+                    ? 'Backend is inspecting the contract execution result and invoice_paid event.'
+                    : 'Backend is inspecting ledger confirmation, recipient balance, and memo match.')}
               </p>
             </div>
 
@@ -348,8 +422,9 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 Payment Successfully Settled &amp; Verified!
               </h3>
               <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
-                The transaction has achieved finality on the Stellar ledger and the invoice is
-                marked PAID.
+                {isSoroban
+                  ? 'The pay_invoice invocation succeeded on the Soroban ledger and the backend verified the settlement before marking this invoice PAID.'
+                  : 'The transaction has achieved finality on the Stellar ledger and the invoice is marked PAID.'}
               </p>
             </div>
 

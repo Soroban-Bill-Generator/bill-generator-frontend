@@ -143,6 +143,10 @@ export default function PublicPayPage({ params }: { params: Promise<{ token: str
 
   if (!invoice) return null;
 
+  const isSoroban = invoice.currencyType === 'SOROBAN_TOKEN';
+  const registryContractId =
+    process.env.NEXT_PUBLIC_INVOICE_REGISTRY_CONTRACT_ID || 'Not configured';
+
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-6">
@@ -234,7 +238,11 @@ export default function PublicPayPage({ params }: { params: Promise<{ token: str
                 Settlement Asset
               </span>
               <p className="font-bold text-indigo-600">
-                {invoice.currencyType === 'NATIVE_XLM' ? 'Stellar Lumens (XLM)' : invoice.assetCode}
+                {invoice.currencyType === 'NATIVE_XLM'
+                  ? 'Stellar Lumens (XLM)'
+                  : isSoroban
+                  ? `${invoice.assetCode} (Soroban SEP-41)`
+                  : invoice.assetCode}
               </p>
             </div>
           </div>
@@ -303,6 +311,18 @@ export default function PublicPayPage({ params }: { params: Promise<{ token: str
             </div>
           </div>
 
+          {/* On-chain anchor warning for Soroban invoices awaiting registration */}
+          {isSoroban &&
+            invoice.status !== 'PAID' &&
+            invoice.status !== 'CANCELLED' &&
+            !invoice.onchainInvoiceId && (
+              <Alert variant="warning" title="On-chain Anchor Pending">
+                This invoice has not been registered on the Soroban InvoiceRegistry yet, so the
+                atomic pay_invoice settlement cannot be prepared. Ask the merchant to issue the
+                invoice on-chain, then reload this page.
+              </Alert>
+            )}
+
           {/* Payment Action Section (If Unpaid) */}
           {invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
             <div className="rounded-2xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/70 to-white p-6 space-y-6">
@@ -313,13 +333,16 @@ export default function PublicPayPage({ params }: { params: Promise<{ token: str
                     Pay with Stellar Wallet
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    1-click non-custodial payment via Freighter on Stellar Testnet.
+                    {isSoroban
+                      ? '1-click atomic pay_invoice invocation via Freighter on Soroban.'
+                      : '1-click non-custodial payment via Freighter on Stellar Testnet.'}
                   </p>
                 </div>
 
                 <Button
                   size="lg"
                   onClick={() => setIsPaymentModalOpen(true)}
+                  disabled={!!(isSoroban && !invoice.onchainInvoiceId)}
                   className="gap-2 shadow-lg shadow-indigo-600/20 px-6 font-semibold"
                 >
                   <Wallet className="h-4 w-4" />
@@ -327,56 +350,121 @@ export default function PublicPayPage({ params }: { params: Promise<{ token: str
                 </Button>
               </div>
 
-              {/* Manual Transfer Information */}
-              <div className="pt-4 border-t border-indigo-100 space-y-3">
-                <span className="text-xs font-semibold text-slate-700 block">
-                  Or settle manually using Lobstr, xBull, or Albedo:
-                </span>
+              {isSoroban ? (
+                /* Soroban contract settlement details */
+                <div className="pt-4 border-t border-indigo-100 space-y-3">
+                  <span className="text-xs font-semibold text-slate-700 block">
+                    Atomic on-chain settlement — no manual transfer required:
+                  </span>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
-                    <span className="text-slate-400 text-[11px] block">Recipient Stellar Account</span>
-                    <div className="flex items-center justify-between">
-                      <code className="text-slate-800 font-mono text-[11px] truncate mr-2">
-                        {invoice.merchantStellarAddress}
-                      </code>
-                      <button
-                        onClick={() => handleCopy(invoice.merchantStellarAddress, 'recipient')}
-                        className="text-slate-400 hover:text-indigo-600 flex-shrink-0"
-                        title="Copy Address"
-                      >
-                        {copiedKey === 'recipient' ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-4 w-4" />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
+                      <span className="text-slate-400 text-[11px] block">
+                        InvoiceRegistry Contract
+                      </span>
+                      <div className="flex items-center justify-between">
+                        <code className="text-slate-800 font-mono text-[11px] truncate mr-2">
+                          {registryContractId}
+                        </code>
+                        <button
+                          onClick={() => handleCopy(registryContractId, 'registry')}
+                          className="text-slate-400 hover:text-indigo-600 flex-shrink-0"
+                          title="Copy Contract ID"
+                        >
+                          {copiedKey === 'registry' ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
+                      <span className="text-slate-400 text-[11px] block">On-chain Invoice ID</span>
+                      <div className="flex items-center justify-between">
+                        <code className="text-indigo-900 font-mono text-[11px] truncate mr-2">
+                          {invoice.onchainInvoiceId || 'Pending anchor'}
+                        </code>
+                        {invoice.onchainInvoiceId && (
+                          <button
+                            onClick={() =>
+                              handleCopy(invoice.onchainInvoiceId as string, 'onchain-id')
+                            }
+                            className="text-slate-400 hover:text-indigo-600 flex-shrink-0"
+                            title="Copy Invoice ID"
+                          >
+                            {copiedKey === 'onchain-id' ? (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
+                          </button>
                         )}
-                      </button>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
-                    <span className="text-slate-400 text-[11px] block">
-                      Mandatory Memo (Required for settlement match)
-                    </span>
-                    <div className="flex items-center justify-between">
-                      <code className="text-indigo-900 font-mono font-bold text-xs bg-indigo-50 px-2 py-0.5 rounded">
-                        {invoice.memoText}
-                      </code>
-                      <button
-                        onClick={() => handleCopy(invoice.memoText, 'memo')}
-                        className="text-slate-400 hover:text-indigo-600 flex-shrink-0"
-                        title="Copy Memo"
-                      >
-                        {copiedKey === 'memo' ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-4 w-4" />
-                        )}
-                      </button>
+                  <p className="text-[11px] text-slate-500 leading-relaxed">
+                    The InvoiceRegistry transfers {invoice.assetCode} from your wallet to the
+                    merchant and marks the invoice Paid in the same transaction. There is no memo
+                    to copy and no separate transfer to reconcile.
+                  </p>
+                </div>
+              ) : (
+                /* Manual Classic transfer information */
+                <div className="pt-4 border-t border-indigo-100 space-y-3">
+                  <span className="text-xs font-semibold text-slate-700 block">
+                    Or settle manually using Lobstr, xBull, or Albedo:
+                  </span>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
+                      <span className="text-slate-400 text-[11px] block">
+                        Recipient Stellar Account
+                      </span>
+                      <div className="flex items-center justify-between">
+                        <code className="text-slate-800 font-mono text-[11px] truncate mr-2">
+                          {invoice.merchantStellarAddress}
+                        </code>
+                        <button
+                          onClick={() => handleCopy(invoice.merchantStellarAddress, 'recipient')}
+                          className="text-slate-400 hover:text-indigo-600 flex-shrink-0"
+                          title="Copy Address"
+                        >
+                          {copiedKey === 'recipient' ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1">
+                      <span className="text-slate-400 text-[11px] block">
+                        Mandatory Memo (Required for settlement match)
+                      </span>
+                      <div className="flex items-center justify-between">
+                        <code className="text-indigo-900 font-mono font-bold text-xs bg-indigo-50 px-2 py-0.5 rounded">
+                          {invoice.memoText}
+                        </code>
+                        <button
+                          onClick={() => handleCopy(invoice.memoText, 'memo')}
+                          className="text-slate-400 hover:text-indigo-600 flex-shrink-0"
+                          title="Copy Memo"
+                        >
+                          {copiedKey === 'memo' ? (
+                            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
