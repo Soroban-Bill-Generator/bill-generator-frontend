@@ -255,7 +255,7 @@ export default function LandingPage() {
               Register Merchant
             </Link>
             <a
-              href="https://techalhaji.github.io/bill-generator-frontend/"
+              href="https://soroban-bill-generator.github.io/bill-generator-frontend/"
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-indigo-600 font-medium transition-colors"

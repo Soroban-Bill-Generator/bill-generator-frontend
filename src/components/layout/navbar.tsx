@@ -96,7 +96,7 @@ export const Navbar: React.FC = () => {
                 );
               })}
             <a
-              href="https://techalhaji.github.io/bill-generator-frontend/"
+              href="https://soroban-bill-generator.github.io/bill-generator-frontend/"
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition-colors"
@@ -109,7 +109,7 @@ export const Navbar: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <a
-            href="https://techalhaji.github.io/bill-generator-frontend/"
+            href="https://soroban-bill-generator.github.io/bill-generator-frontend/"
             target="_blank"
             rel="noopener noreferrer"
             className="md:hidden flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-indigo-600 px-2 py-1 rounded-md"
@@ -193,7 +193,7 @@ export const Navbar: React.FC = () => {
             );
           })}
           <a
-            href="https://techalhaji.github.io/bill-generator-frontend/"
+            href="https://soroban-bill-generator.github.io/bill-generator-frontend/"
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setMobileMenuOpen(false)}
