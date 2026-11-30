@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Alert } from '../../components/ui/alert';
 import { connectFreighter } from '../../lib/wallet';
+import { checkSorobanHealth, SorobanHealth } from '../../lib/soroban';
 import {
   Settings,
   Shield,
@@ -32,6 +33,17 @@ export default function SettingsPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [rpcHealth, setRpcHealth] = useState<SorobanHealth | 'checking'>('checking');
+
+  useEffect(() => {
+    let active = true;
+    checkSorobanHealth().then((health) => {
+      if (active) setRpcHealth(health);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -281,6 +293,28 @@ export default function SettingsPage() {
                         <Copy className="h-3.5 w-3.5" />
                       )}
                     </button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        rpcHealth === 'checking'
+                          ? 'bg-slate-400 animate-pulse'
+                          : rpcHealth.status === 'operational'
+                          ? 'bg-emerald-500'
+                          : rpcHealth.status === 'degraded'
+                          ? 'bg-amber-500'
+                          : 'bg-rose-500'
+                      }`}
+                    />
+                    <span className="text-slate-500">
+                      {rpcHealth === 'checking'
+                        ? 'Checking Soroban RPC health…'
+                        : rpcHealth.status === 'operational'
+                        ? `Operational · latest ledger ${rpcHealth.latestLedger}`
+                        : rpcHealth.status === 'degraded'
+                        ? `Degraded (${rpcHealth.message || 'unknown status'})`
+                        : `Unreachable (${rpcHealth.message || 'connection failed'})`}
+                    </span>
                   </div>
                 </div>
 

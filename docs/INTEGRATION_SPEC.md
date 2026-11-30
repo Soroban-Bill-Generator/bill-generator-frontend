@@ -40,7 +40,7 @@ NEXT_PUBLIC_INVOICE_REGISTRY_CONTRACT_ID="CA..."
 2. **Merchant Session Management:**
    - Successful login via email/password or SEP-10 wallet challenge returns a JWT access token.
    - The token is managed in an in-memory auth state backed by secure HTTP-only cookies.
-   - An API client interceptor (`src/lib/api-client.ts`) attaches `Authorization: Bearer <token>` to all authenticated requests.
+   - An API client interceptor (`src/lib/api.ts`) attaches `Authorization: Bearer <token>` to all authenticated requests.
    - If an API call receives HTTP 401, the client clears credentials and routes the user to `/login`.
 
 ### 2.2 SEP-10 Web3 Wallet Login Sequence
@@ -255,31 +255,16 @@ The public portal state handles the end-to-end payment flow:
 ### 5.1 Next.js SSR-Safe Initialization
 Browser wallet extensions inject global objects (e.g. `window.freighter`). Calling wallet APIs during Next.js server-side rendering causes hydration mismatches or fatal `window is not defined` errors.
 
-All wallet initialization must occur dynamically inside client components:
+All wallet access goes through `src/lib/wallet.ts`, which dynamically imports `@stellar/freighter-api` only after a browser guard:
 
 ```typescript
-'use client';
+export async function connectFreighter(): Promise<WalletConnection> {
+  if (typeof window === 'undefined') {
+    throw new Error('Wallet connection is only available in browser environment.');
+  }
 
-import { useEffect, useState } from 'react';
-import type { StellarWalletsKit } from '@creit-tech/stellar-wallets-kit';
-
-export function useStellarWallet() {
-  const [kit, setKit] = useState<StellarWalletsKit | null>(null);
-  const [address, setAddress] = useState<string | null>(null);
-
-  useEffect(() => {
-    // Dynamic import ensures execution only in browser
-    import('@creit-tech/stellar-wallets-kit').then(({ StellarWalletsKit, WalletNetwork, allowAllModules }) => {
-      const instance = new StellarWalletsKit({
-        network: WalletNetwork.TESTNET,
-        selectedWalletId: 'freighter',
-        modules: allowAllModules(),
-      });
-      setKit(instance);
-    });
-  }, []);
-
-  return { kit, address, setAddress };
+  const { isConnected, requestAccess, getNetwork } = await import('@stellar/freighter-api');
+  // isConnected -> requestAccess -> getNetwork
 }
 ```
 
@@ -293,8 +278,37 @@ const response = await fetch(`${NEXT_PUBLIC_API_URL}/public/invoices/${token}/ve
   body: JSON.stringify({
     transactionHash: txHash,
     paymentMethod: isSoroban ? 'SOROBAN_TOKEN' : 'STELLAR_CLASSIC',
+    payerWalletAddress: payerAddress,
   }),
 });
 ```
 
-The UI displays a loading spinner and polls `GET /public/invoices/:token/status` every 3 seconds until the backend returns `invoiceStatus: "PAID"`.
+The UI displays a loading spinner and polls `GET /public/invoices/:token/status` every 4 seconds while the invoice is unpaid, then refetches the full public invoice when the backend reports `status: "PAID"`.
+
+### 5.3 Soroban `pay_invoice` Settlement Path
+Invoices with `currencyType === 'SOROBAN_TOKEN'` are settled by invoking the deployed `InvoiceRegistry` contract (`NEXT_PUBLIC_INVOICE_REGISTRY_CONTRACT_ID`) rather than by sending a Classic payment. The ABI used by the frontend is:
+
+```rust
+// payer.require_auth() is enforced inside the contract.
+// invoice_id is the 32-byte hex anchor returned by the backend as `onchainInvoiceId`.
+pay_invoice(payer: Address, invoice_id: BytesN<32>)
+```
+
+`src/lib/soroban.ts` implements the flow:
+
+```typescript
+// 1. Load the payer sequence number from Soroban RPC and build the invocation
+const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase })
+  .addOperation(contract.call('pay_invoice', payerScVal, invoiceIdScVal))
+  .setTimeout(300)
+  .build();
+
+// 2. Simulate to obtain the ledger footprint and resource fee
+const simulation = await server.simulateTransaction(tx);
+const prepared = rpc.assembleTransaction(tx, simulation).build();
+
+// 3. Sign with Freighter, then submit and poll until finality
+const { txHash } = await submitSignedSorobanTx(signedXdr);
+```
+
+Simulation failures surface the contract error matrix (`#5 InvoiceNotFound`, `#6 AlreadyPaid`, `#7 AlreadyCancelled`) before the payer signs anything, and submission polls `getTransaction` until `SUCCESS` or `FAILED`. The backend still independently re-verifies the execution result and `invoice_paid` event before marking the invoice `PAID`.

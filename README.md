@@ -37,7 +37,8 @@
 - **High-Converting Fintech Dashboard:** Real-time billing metrics (invoiced volume, settled amounts, overdue alerts), paginated invoice tables, and customer CRM directory.
 - **Dynamic Invoice Creator:** Multi-line item invoice authoring with zero-float integer math (quantities scaled by $10^4$, prices in minor units/stroops), basis-points tax computation, and live preview rendering.
 - **Public Capability Pay Portal (`/pay/[token]`):** Secure, shareable capability links allowing payers to review and settle invoices with zero account registration. Internal merchant notes and database IDs are stripped for privacy.
-- **Non-Custodial Wallet Payment Modal:** Direct non-custodial checkout supporting Freighter, checking network passphrase (`Test SDF Network ; September 2015`), displaying pre-flight parameters, and dispatching transaction envelopes to Stellar Horizon.
+- **Non-Custodial Wallet Payment Modal:** Direct non-custodial checkout supporting Freighter, checking network passphrase (`Test SDF Network ; September 2015`), displaying pre-flight parameters, and dispatching signed envelopes to Stellar Horizon (XLM / Classic assets).
+- **Soroban Contract Settlement:** SEP-41 invoices are paid by invoking `pay_invoice(payer, invoice_id)` on the deployed `InvoiceRegistry` contract. The client builds the invocation, runs `simulateTransaction` to obtain the footprint and resource fee, then polls `getTransaction` until the invocation reaches ledger finality.
 - **Zero-Trust Settlement Feedback:** UI status transitions are strictly gated by independent server-side verification against Horizon and Soroban RPC nodes.
 - **Print & PDF Engine:** Business-grade printable stylesheets (`@media print`) and direct integration with backend vector PDF generation.
 
@@ -80,7 +81,7 @@
 | `/invoices/[id]/preview` | Printable Sheet | Merchant | Print-ready invoice sheet optimized for `@media print` |
 | `/pay/[token]` | Capability Portal | Public Payer | Shareable capability URL for non-custodial wallet payment |
 | `/clients` | Client CRM | Merchant | Client entity directory with tax IDs and currency preferences |
-| `/settings` | Settings & Diagnostic | Merchant | Receiving address updates and live Stellar RPC node status |
+| `/settings` | Settings & Diagnostic | Merchant | Receiving address updates and live Soroban RPC health/ledger status |
 
 ---
 
@@ -141,23 +142,32 @@ npm run build
 bill-generator-frontend/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml               # Automated TypeScript typecheck, tests & Next.js build
-├── app/                         # Next.js 15 App Router
-│   ├── (auth)/                  # Login & registration routes
-│   ├── (dashboard)/             # Protected merchant dashboard & CRM routes
-│   ├── pay/[token]/             # Sanitized public capability pay portal
-│   ├── layout.tsx               # Root layout & providers
-│   └── page.tsx                 # High-converting landing showcase
-├── components/                  # Reusable UI component library
-│   ├── auth/                    # SEP-10 & credentials auth forms
-│   ├── common/                  # Navbar, footer, modal dialogs, status badges
-│   ├── dashboard/               # Stat cards, quick action links
-│   ├── invoices/                # Line items table, status filters, payment modal
-│   └── ui/                      # Base primitives (button, badge, input, card)
-├── lib/
-│   ├── api.ts                   # Backend REST API client wrappers
-│   ├── math.ts                  # Zero-float integer monetary calculations
-│   └── stellar.ts               # Freighter wallet connector & Horizon builders
+│       ├── ci.yml               # Automated TypeScript typecheck, tests & Next.js build
+│       └── deploy-docs.yml      # GitHub Pages documentation deployment
+├── src/
+│   ├── app/                     # Next.js 15 App Router
+│   │   ├── clients/             # Client CRM directory
+│   │   ├── dashboard/           # Protected merchant dashboard
+│   │   ├── invoices/            # Invoice list, authoring, detail, edit & print views
+│   │   ├── login/               # Credentials & SEP-10 wallet challenge login
+│   │   ├── pay/[token]/         # Sanitized public capability pay portal
+│   │   ├── register/            # Merchant onboarding
+│   │   ├── settings/            # Profile, network config & live Soroban RPC status
+│   │   ├── layout.tsx           # Root layout & providers
+│   │   └── page.tsx             # High-converting landing showcase
+│   ├── components/              # Reusable UI component library
+│   │   ├── invoices/            # Invoice authoring form
+│   │   ├── layout/              # Navbar & sidebar shells
+│   │   ├── ui/                  # Base primitives (button, badge, input, card, modal)
+│   │   └── wallet/              # Freighter payment modal (Classic + Soroban)
+│   ├── context/                 # Authentication provider
+│   ├── lib/
+│   │   ├── api.ts               # Backend REST API client wrappers
+│   │   ├── math.ts              # Zero-float integer monetary calculations
+│   │   ├── soroban.ts           # InvoiceRegistry pay_invoice builder, simulation & RPC polling
+│   │   └── wallet.ts            # Freighter connector & Horizon payment builders
+│   └── types/                   # Domain & API types
+├── docs/                        # Multi-repo documentation portal & integration spec
 ├── scripts/
 │   └── create_issues.sh         # gh script for automated community issue creation
 ├── tests/                       # Automated Vitest component and logic tests
