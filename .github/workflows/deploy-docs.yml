@@ -9,10 +9,11 @@ on:
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
+# Pages is configured to serve the gh-pages branch, so the job publishes the
+# static docs there rather than going through the github-pages environment,
+# which only permits deployments from that branch.
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: 'pages'
@@ -20,22 +21,30 @@ concurrency:
 
 jobs:
   deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
+      - name: Publish Docs to gh-pages
+        run: |
+          set -euo pipefail
 
-      - name: Upload Docs Artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: 'docs/'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
 
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+          git fetch origin gh-pages
+          git worktree add --detach /tmp/gh-pages origin/gh-pages
+
+          rsync -a --delete --exclude '.git' docs/ /tmp/gh-pages/
+
+          cd /tmp/gh-pages
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'Docs are already up to date; nothing to deploy.'
+            exit 0
+          fi
+
+          git commit -m 'docs: deploy unified docs site'
+          git push origin HEAD:gh-pages
